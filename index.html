@@ -66,7 +66,8 @@ img[data-foto]:not([src]){visibility:hidden}
 #ed{position:fixed;inset:0;background:#0008;display:none;z-index:10}
 #ed.on{display:block}
 .pan{position:absolute;inset:0;background:var(--bg);overflow-y:auto;overscroll-behavior:contain}
-@media(min-width:900px){.pan{left:auto;width:min(720px,100%);box-shadow:-10px 0 40px #0005}}
+.eb{max-width:1240px;margin:0 auto;width:100%}
+@media(min-width:900px){.eb{padding:24px 32px 80px}}
 .eh{position:sticky;top:0;z-index:2;background:var(--berry);color:#fff;display:flex;gap:10px;align-items:center;padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
 .eh button{background:#ffffff26;color:#fff}
 .eh span{flex:1;font-size:14px;color:#f6d9e6;text-align:end}

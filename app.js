@@ -226,6 +226,7 @@ function remoteChanged(){
 }
 
 /* ================= Liste ================= */
+let sEdit=false;
 let filter='alle',q='',openId=null,draft=null,stack=[],settingsOpen=false;
 const timers={};
 let noteT=0;
@@ -287,7 +288,7 @@ function strukEdit(S){
   <div class="sub"><h4>${LISTS.maschen[0]}</h4>${S.maschen.map((m,i)=>`<div class="box"><div class="row"><label>Abkürzung${k('maschen.'+i+'.abk',m.abk,'z. B. Stb')}</label><label>Name${k('maschen.'+i+'.name',m.name,'z. B. Stäbchen')}</label></div><label>Erklärung${k('maschen.'+i+'.erklaerung',m.erklaerung,'Wie man sie häkelt',true,2)}</label>${ctl('maschen',i,S.maschen.length)}</div>`).join('')}<button data-act="sAdd" data-l="maschen">${LISTS.maschen[1]}</button></div>
   <div class="sub"><h4>${LISTS.schritte[0]}</h4>${S.schritte.map((m,i)=>`<div class="box"><label>Schritt ${i+1}${k('schritte.'+i+'.titel',m.titel,'z. B. Runde 3')}</label>${k('schritte.'+i+'.text',m.text,'Was genau zu tun ist',true,Math.min(10,Math.max(3,Math.ceil(m.text.length/45))))}${ctl('schritte',i,S.schritte.length)}</div>`).join('')}<button data-act="sAdd" data-l="schritte">${LISTS.schritte[1]}</button></div>
   ${simple('hinweise')}
-  <button class="danger" data-act="sRm">Gliederung entfernen</button>
+  <div class="btns"><button class="ai" data-act="sDone">Fertig mit Bearbeiten</button><button class="danger" data-act="sRm">Gliederung entfernen</button></div>
  </div>`;
 }
 function cntOut(z){return `${esc(z.wert)}${z.ziel?`<small> / ${esc(z.ziel)}</small>`:''}`}
@@ -323,13 +324,13 @@ function edHTML(d){
   const rows=u.map(p=>{const g=p.garne.map(g=>[g.marke,g.garn,g.farbnr,g.farbe].filter(Boolean).join(' ')).filter(Boolean).join(' + ');
    return `<button class="pr" data-act="openP" data-id="${esc(p._id)}">${p.fotos[0]?fimg(p.fotos[0].id):`<span class="pi">${YARN.replace(/70/g,'40')}</span>`}<span><b>${esc(p.name)||'Ohne Namen'}</b><small>${esc([p.typ==='idee'?'Idee':(STAT.find(s=>s[0]===p.status)||['',''])[1],g,p.nadel?p.nadel+' mm':'',p.start?fmtD(p.start):''].filter(Boolean).join(' · '))}</small></span></button>`}).join('');
   return `${head}<div class="eb">
-  <section class="sec">${name}</section>
+  <section class="sec">${name}<div class="btns"><button data-act="dupA">Kopie für eigene Version anlegen</button></div><p class="hint">Die Kopie bekommt Text, Gliederung, Bilder und Links. Dort kannst du deine Abwandlungen eintragen, das Original bleibt unverändert.</p></section>
   <section class="sec"><h3>Projekte mit dieser Anleitung <button data-act="newPfromA">+ Projekt</button></h3>${rows||'<p class="hint">Noch kein Projekt. Leg eins an, zum Beispiel für jedes Garn, mit dem du die Anleitung häkelst.</p>'}</section>
   <section class="sec"><h3>Anleitung</h3>
    <label>Anleitungstext<textarea data-k="anleitung.text" rows="8" placeholder="Kopiere den Text der Anleitung hier hinein.">${esc(A.text)}</textarea></label>
    <div class="btns"><span class="up">+ Bilder der Anleitung<input type="file" accept="image/*" multiple data-up="abild" aria-label="Bilder der Anleitung hinzufügen"></span></div>
    ${abild?`<div class="ph">${abild}</div>`:''}
-   ${strukEdit(S)}
+   ${S&&!sEdit?`${strukHTML(S,new Set(),false)}<div class="btns"><button data-act="sEdit">Gliederung bearbeiten</button></div>`:strukEdit(S)}
   </section>
   ${linkSec}${fotoSec}${noteSec}${del}</div>`;
  }
@@ -367,7 +368,7 @@ function go(id,focusName){if(openId){saveNow();stack.push(openId)}openEd(id,focu
 function openEd(id,focusName){
  const d=items.get(id);if(!d||d.geloescht)return;
  if(openId&&openId!==id&&timers[openId])saveNow();
- settingsOpen=false;openId=id;draft=norm(d);delete draft._id;
+ settingsOpen=false;if(openId!==id)sEdit=false;openId=id;draft=norm(d);delete draft._id;
  showPanel();$('#pan').scrollTop=0;renderEd();
  if(focusName)$('#pan [data-k=name]')?.focus();
 }
@@ -399,6 +400,25 @@ async function removeItem(id){
  const d=items.get(id);if(!d)return;
  for(const f of fotoIds(d))await dropFoto(f);
  await putItem(id,{geloescht:true,geaendert:Date.now()});syncSoon(300);
+}
+
+/* ---------- Anleitung kopieren ---------- */
+async function copyFotos(list){
+ const out=[];
+ for(const f of list){await fotoURL(f.id);const r=await idb.get('fotos',f.id);if(r)out.push({id:await storeFoto(r.blob,false)})}
+ return out;
+}
+async function dupAnleitung(){
+ saveNow();const src=JSON.parse(JSON.stringify(draft));
+ note('Kopie wird angelegt …');
+ const S=src.anleitung.struktur;
+ if(S)S.schritte=S.schritte.map(x=>({...x,id:rid('s')}));
+ const d=norm({...src,name:(src.name||'Anleitung')+' (meine Version)',fotos:await copyFotos(src.fotos),
+  anleitung:{text:src.anleitung.text,bilder:await copyFotos(src.anleitung.bilder),struktur:S,erledigt:[],erledigtIds:[]},
+  notizen:src.notizen,erstellt:Date.now(),geaendert:Date.now()});
+ const id=rid('e');await putItem(id,d);syncSoon();
+ note('Kopie angelegt. Du bearbeitest jetzt deine eigene Version.',5000);
+ stack=[];openEd(id,true);
 }
 
 /* ---------- Fotos hinzufügen ---------- */
@@ -540,7 +560,10 @@ $('#pan').addEventListener('click',async e=>{
  else if(a==='toP'){draft.typ='projekt';draft.status='geplant';draft.start=draft.start||today();if(!draft.zaehler.length)draft.zaehler=[{name:'Reihe',wert:0,ziel:''}];re()}
  else if(a==='addGarn'){draft.garne.push({marke:'',garn:'',farbnr:'',farbe:'',menge:''});re()}
  else if(a==='delGarn'){draft.garne.splice(i,1);re()}
- else if(a==='sNew'){draft.anleitung.struktur=normS({titel:draft.name,schritte:[{id:rid('s'),titel:'',text:''}]});re()}
+ else if(a==='sEdit'){sEdit=true;renderEd(true)}
+ else if(a==='sDone'){sEdit=false;re()}
+ else if(a==='dupA')dupAnleitung();
+ else if(a==='sNew'){sEdit=true;draft.anleitung.struktur=normS({titel:draft.name,schritte:[{id:rid('s'),titel:'',text:''}]});re()}
  else if(a==='sRm')ask('<h3>Gliederung entfernen?</h3><p>Material, Maschen, Schritte und Hinweise dieser Anleitung werden gelöscht. Der Anleitungstext bleibt.</p>','Entfernen',()=>{draft.anleitung.struktur=null;re()});
  else if(/^s(Add|Del|Up|Down|Ins)$/.test(a)){
   const S=draft.anleitung.struktur,l=b.dataset.l,L=S[l];
