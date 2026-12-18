@@ -453,7 +453,65 @@ function ask(html,okL,fn){
  $('#dlg').classList.add('on');$('#dN').onclick=()=>$('#dlg').classList.remove('on');
  $('#dY').onclick=()=>{$('#dlg').classList.remove('on');fn()};$('#dY').focus();
 }
-async function show(id){const u=await fotoURL(id);if(!u)return note('Dieses Foto ist auf diesem Gerät noch nicht verfügbar.',4000);$('#lb img').src=u;$('#lb').classList.add('on')}
+let lbCtx=null; // {list,i} wenn das Foto bearbeitet werden darf
+async function show(id,ctx){const u=await fotoURL(id);if(!u)return note('Dieses Foto ist auf diesem Gerät noch nicht verfügbar.',4000);lbCtx=ctx||null;$('#lbCrop').hidden=!lbCtx;$('#lb img').src=u;$('#lb').classList.add('on')}
+
+/* ================= Zuschneiden ================= */
+const crop=(()=>{
+ const ASP=[['frei','Frei',0],['q','Quadrat',1],['43','4:3 quer',4/3],['34','3:4 hoch',3/4]];
+ let src=null,img=null,rot=0,asp=0,r={x:0,y:0,w:0,h:0},sc=1,ox=0,oy=0,done=null,drag=null;
+ const can=$('#cCan'),box=$('#cBox'),stage=$('#cStage');
+ function build(){ // gedrehtes Bild in Arbeitsfläche
+  const w=img.naturalWidth,h=img.naturalHeight,sw=rot%180?h:w,sh=rot%180?w:h;
+  src=document.createElement('canvas');src.width=sw;src.height=sh;const c=src.getContext('2d');
+  c.translate(sw/2,sh/2);c.rotate(rot*Math.PI/180);c.drawImage(img,-w/2,-h/2);
+  can.width=sw;can.height=sh;can.getContext('2d').drawImage(src,0,0);
+  setAsp(asp);
+ }
+ function layout(){
+  const W=stage.clientWidth,H=stage.clientHeight;sc=Math.min(W/src.width,H/src.height);
+  const cw=src.width*sc,ch=src.height*sc;ox=(W-cw)/2;oy=(H-ch)/2;
+  Object.assign(can.style,{width:cw+'px',height:ch+'px',left:ox+'px',top:oy+'px'});draw();
+ }
+ function draw(){Object.assign(box.style,{left:ox+r.x*sc+'px',top:oy+r.y*sc+'px',width:r.w*sc+'px',height:r.h*sc+'px'})}
+ function setAsp(a){
+  asp=a;const W=src.width,H=src.height;
+  if(!a)r={x:0,y:0,w:W,h:H};else{let w=W,h=w/a;if(h>H){h=H;w=h*a}r={x:(W-w)/2,y:(H-h)/2,w,h}}
+  $('#cAsp').innerHTML=ASP.map(([k,l,v])=>`<button data-a="${v}" aria-pressed="${v===asp}">${l}</button>`).join('');
+  layout();
+ }
+ function move(e){
+  if(!drag)return;e.preventDefault();
+  const dx=(e.clientX-drag.x)/sc,dy=(e.clientY-drag.y)/sc,s=drag.r,W=src.width,H=src.height,M=Math.max(40,Math.min(W,H)*.06);
+  if(drag.h==='move'){r={...s,x:Math.min(Math.max(0,s.x+dx),W-s.w),y:Math.min(Math.max(0,s.y+dy),H-s.h)};return draw()}
+  const L=drag.h.includes('w'),T=drag.h.includes('n');
+  const ax=L?s.x+s.w:s.x,ay=T?s.y+s.h:s.y; // fester Gegenpunkt
+  let w=Math.max(M,(L?-1:1)*((L?s.x:s.x+s.w)+dx-ax)),h=Math.max(M,(T?-1:1)*((T?s.y:s.y+s.h)+dy-ay));
+  const maxW=L?ax:W-ax,maxH=T?ay:H-ay;
+  if(asp){if(Math.abs(dx)>Math.abs(dy))h=w/asp;else w=h*asp;if(w>maxW){w=maxW;h=w/asp}if(h>maxH){h=maxH;w=h*asp}}
+  else{w=Math.min(w,maxW);h=Math.min(h,maxH)}
+  r={x:L?ax-w:ax,y:T?ay-h:ay,w,h};draw();
+ }
+ box.addEventListener('pointerdown',e=>{e.preventDefault();box.setPointerCapture(e.pointerId);drag={h:e.target.dataset.h||'move',x:e.clientX,y:e.clientY,r:{...r}}});
+ box.addEventListener('pointermove',move);
+ box.addEventListener('pointerup',()=>drag=null);box.addEventListener('pointercancel',()=>drag=null);
+ $('#cAsp').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)setAsp(+b.dataset.a)});
+ $('#cR').onclick=()=>{rot=(rot+90)%360;build()};
+ $('#cX').onclick=()=>close(null);
+ $('#cOk').onclick=()=>{
+  const o=document.createElement('canvas');o.width=Math.round(r.w);o.height=Math.round(r.h);
+  o.getContext('2d').drawImage(src,r.x,r.y,r.w,r.h,0,0,o.width,o.height);
+  o.toBlob(b=>close(b),'image/jpeg',.88);
+ };
+ addEventListener('resize',()=>{if($('#crop').classList.contains('on'))layout()});
+ function close(b){$('#crop').classList.remove('on');const d=done;done=null;img=null;src=null;d?.(b)}
+ return{open(url){return new Promise(res=>{done=res;rot=0;asp=0;img=new Image();img.onload=()=>{$('#crop').classList.add('on');requestAnimationFrame(build)};img.src=url})}};
+})();
+$('#lbCrop').onclick=async e=>{
+ e.stopPropagation();const ctx=lbCtx;if(!ctx||!draft)return;const f=ctx.list[ctx.i];$('#lb').classList.remove('on');
+ const b=await crop.open(await fotoURL(f.id));if(!b||!draft||ctx.id!==openId)return;
+ const nid=await storeFoto(b,false);ctx.list[ctx.i]={id:nid};renderEd(true);saveNow();dropFoto(f.id);note('Foto zugeschnitten.',3000);
+};
 
 /* ================= Einstellungen ================= */
 function renderSettings(){
@@ -533,9 +591,9 @@ $('#list').addEventListener('click',e=>{const b=e.target.closest('[data-open]');
 $('#addP').onclick=()=>create('projekt');$('#addI').onclick=()=>create('idee');
 $('#setB').onclick=openSettings;
 $('#impF').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importFile(f)};
-$('#lb').addEventListener('click',()=>$('#lb').classList.remove('on'));
+$('#lb').addEventListener('click',e=>{if(e.target.id!=='lbCrop')$('#lb').classList.remove('on')});
 $('#ed').addEventListener('click',e=>{if(e.target.id==='ed')closeEd()});
-addEventListener('keydown',e=>{if(e.key!=='Escape')return;if($('#lb').classList.contains('on'))$('#lb').classList.remove('on');else if($('#dlg').classList.contains('on'))$('#dlg').classList.remove('on');else if(openId||settingsOpen)closeEd()});
+addEventListener('keydown',e=>{if(e.key!=='Escape')return;if($('#crop').classList.contains('on'))$('#cX').click();else if($('#lb').classList.contains('on'))$('#lb').classList.remove('on');else if($('#dlg').classList.contains('on'))$('#dlg').classList.remove('on');else if(openId||settingsOpen)closeEd()});
 addEventListener('popstate',()=>{if($('#lb').classList.contains('on')){$('#lb').classList.remove('on')}if(openId||settingsOpen){stack=[];closeEd(true)}});
 
 $('#pan').addEventListener('input',e=>{
@@ -612,8 +670,8 @@ $('#pan').addEventListener('click',async e=>{
  else if(a==='addZ'){draft.zaehler.push({name:'Runde',wert:0,ziel:''});re()}
  else if(a==='delZ'){draft.zaehler.splice(i,1);re()}
  else if(a==='inc'||a==='dec'){const z=draft.zaehler[i];z.wert=Math.max(0,(+z.wert||0)+(a==='inc'?1:-1));$('#z'+i).innerHTML=cntOut(z);$('#p'+i).innerHTML=progHTML(z);if(navigator.vibrate)navigator.vibrate(15);queue()}
- else if(a==='view')show(draft.fotos[i].id);
- else if(a==='viewA')show(draft.anleitung.bilder[i].id);
+ else if(a==='view')show(draft.fotos[i].id,draft.gesperrt?null:{list:draft.fotos,i,id:openId});
+ else if(a==='viewA')show(draft.anleitung.bilder[i].id,draft.gesperrt?null:{list:draft.anleitung.bilder,i,id:openId});
  else if(a==='delFoto'||a==='delABild'){
   const list=a==='delFoto'?draft.fotos:draft.anleitung.bilder;const f=list[i];
   ask('<h3>Foto entfernen?</h3><p>Das Foto wird endgültig gelöscht.</p>','Löschen',()=>{list.splice(i,1);re();dropFoto(f.id)});
