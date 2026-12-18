@@ -361,7 +361,10 @@ function edHTML(d){
    ${a?`<div class="btns"><button data-act="openA">Anleitung öffnen</button>${others.length?`<span class="hint">Auch genutzt in: ${others.map(p=>esc(p.name||'ohne Namen')).join(', ')}</span>`:''}</div>
     ${a.anleitung.struktur?strukHTML(normS(a.anleitung.struktur),doneSet(A,normS(a.anleitung.struktur)),P):''}`:''}
    ${legacy?`<div class="box"><p class="hint">Dieses ${kind} hat eine eigene Anleitung gespeichert. Mach daraus eine eigene Anleitung, dann kannst du sie mit weiteren Projekten teilen.</p><button class="ai" data-act="convA">Als eigene Anleitung speichern</button></div>${(S?strukHTML(S,doneSet(A,S),P):'')}`:''}
-   ${!a&&!legacy?'<p class="hint">Wähle eine gespeicherte Anleitung oder leg eine neue an. Mehrere Projekte können dieselbe Anleitung nutzen, jedes mit eigenem Garn und eigenem Fortschritt.</p>':''}
+   ${!a&&!legacy?`<p class="hint">Wähle eine gespeicherte Anleitung oder leg eine neue an. Mehrere Projekte können dieselbe Anleitung nutzen, jedes mit eigenem Garn und eigenem Fortschritt.</p>
+   <div class="box"><h4 style="margin:0;font:600 17px Fredoka,sans-serif">Mit Claude eine Anleitung schreiben</h4>
+    <p class="hint">„In Claude öffnen“ schickt Name, Notizen, Garn, Nadel, Zähler und Links mit. Erzähl Claude dort, was du vorhast. Den Block am Ende von Claudes Antwort kopierst du und übernimmst ihn mit „Antwort einfügen“. Daraus wird eine neue Anleitung, die mit diesem ${kind} verknüpft ist.</p>
+    <div class="btns"><button class="ai" data-act="cOpen">In Claude öffnen</button><button data-act="cPaste">Antwort einfügen</button></div></div>`:''}
   </section>`;
  return `${head}<div class="eb">
   <section class="sec">${name}
@@ -429,8 +432,14 @@ Wenn ich später Änderungen möchte, gib wieder den vollständigen Codeblock au
 async function claudeOpen(){
  saveNow();const d=draft;
  const lk=d.links.filter(l=>l.url).map(l=>'- '+[l.titel,l.url].filter(Boolean).join(': ')).join('\n');
- const S=d.anleitung.struktur;
- const txt=CPROMPT+`\n\nName: ${d.name||''}\n${lk?'Links:\n'+lk+'\n':''}${d.notizen?'Meine Notizen:\n'+d.notizen+'\n':''}\nANLEITUNG:\n${d.anleitung.text||'(noch kein Text – ich beschreibe sie dir gleich oder schicke Bilder)'}${S?'\n\nBISHERIGE GLIEDERUNG (bitte als Grundlage nehmen):\n'+JSON.stringify(S):''}`;
+ const S=d.anleitung.struktur;let txt;
+ if(d.typ==='anleitung')txt=CPROMPT+`\n\nName: ${d.name||''}\n${lk?'Links:\n'+lk+'\n':''}${d.notizen?'Meine Notizen:\n'+d.notizen+'\n':''}\nANLEITUNG:\n${d.anleitung.text||'(noch kein Text – ich beschreibe sie dir gleich oder schicke Bilder)'}${S?'\n\nBISHERIGE GLIEDERUNG (bitte als Grundlage nehmen):\n'+JSON.stringify(S):''}`;
+ else{
+  const g=d.garne.map(g=>'- '+[g.marke,g.garn,g.farbnr&&('Farbe '+g.farbnr),g.farbe,g.menge].filter(Boolean).join(', ')).join('\n');
+  const z=d.zaehler.map(z=>'- '+z.name+': '+z.wert+(z.ziel?' von '+z.ziel:'')).join('\n');
+  txt=CPROMPT.replace('Lies die folgende Häkelanleitung (eventuell auf Englisch oder mit US-Abkürzungen) und gliedere sie auf DEUTSCH.','Hilf mir, für mein Projekt eine Häkelanleitung auf DEUTSCH zu schreiben. Frag nach, wenn dir etwas fehlt, und gib die Anleitung dann gegliedert aus.')
+   +`\n\nPROJEKT: ${d.name||'(ohne Namen)'}${d.typ==='idee'?' (Idee)':''}\n${d.nadel?'Nadel: '+d.nadel+' mm\n':''}${g?'Garn:\n'+g+'\n':''}${z?'Zähler:\n'+z+'\n':''}${lk?'Links:\n'+lk+'\n':''}${d.notizen?'Meine Notizen:\n'+d.notizen+'\n':''}`;
+ }
  let copied=false;try{await navigator.clipboard.writeText(txt);copied=true}catch{}
  const url='https://claude.ai/new'+(txt.length<6000?'?q='+encodeURIComponent(txt):'');
  window.open(url,'_blank','noopener');
@@ -450,6 +459,12 @@ function claudePaste(){
  $('#dY').onclick=()=>{
   let S;try{S=parseClaude($('#cIn').value)}catch{$('#cErr').textContent='Darin habe ich keine Gliederung gefunden. Kopiere bitte den Codeblock am Ende von Claudes Antwort.';return}
   $('#dlg').classList.remove('on');if(openId!==id||!draft)return;
+  if(draft.typ!=='anleitung'){
+   saveNow();const pid=openId;const nid=rid('e');
+   putItem(nid,norm({...blank('anleitung'),name:S.titel||('Anleitung für '+(draft.name||'mein Projekt')),anleitung:{text:'',bilder:[],struktur:S,erledigt:[],erledigtIds:[]}})).then(()=>{
+    if(openId!==pid||!draft)return;draft.anleitungId=nid;draft.anleitung.erledigtIds=[];renderEd(true);saveNow();note('Neue Anleitung angelegt und verknüpft.',5000)});
+   return;
+  }
   const apply=()=>{draft.anleitung.struktur=S;if(!draft.name&&S.titel)draft.name=S.titel;sEdit=false;renderEd(true);saveNow();note('Gliederung übernommen.',4000)};
   if(draft.anleitung.struktur)ask('<h3>Gliederung ersetzen?</h3><p>Die bisherige Gliederung wird durch Claudes neue Fassung ersetzt. Abgehakte Schritte in Projekten werden dabei zurückgesetzt.</p>','Ersetzen',apply);else apply();
  };
