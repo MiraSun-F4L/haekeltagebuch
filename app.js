@@ -272,7 +272,7 @@ function edHTML(d){
    <label>Farbnummer<input data-k="garne.${i}.farbnr" value="${esc(g.farbnr)}" placeholder="z. B. 3070"></label>
    <label>Farbe<input data-k="garne.${i}.farbe" value="${esc(g.farbe)}" placeholder="z. B. gelb/grün/blau"></label>
    <label>Menge<input data-k="garne.${i}.menge" value="${esc(g.menge)}" placeholder="z. B. 4 Knäuel"></label>
-  </div><button class="x" data-act="delGarn" data-i="${i}">Garn entfernen</button></div>`).join('');
+  </div><div class="btns" style="justify-content:flex-end"><button class="x" data-act="mvGarn" data-i="${i}">In anderes Projekt verschieben</button><button class="x" data-act="delGarn" data-i="${i}">Garn entfernen</button></div></div>`).join('');
  const links=d.links.map((l,i)=>`<div class="box"><div class="lk">${safeUrl(l.url)?`<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.titel||l.url)}</a>`:`<span>${esc(l.titel||l.url)}</span>`}<button class="x" data-act="delLink" data-i="${i}">Entfernen</button></div>
    <div class="row"><label>Titel<input data-k="links.${i}.titel" value="${esc(l.titel)}" placeholder="Wie heißt die Anleitung?"></label><label>Link<input data-k="links.${i}.url" value="${esc(l.url)}" inputmode="url" placeholder="https://…"></label></div></div>`).join('');
  const zz=d.zaehler.map((z,i)=>`<div class="box">
@@ -280,7 +280,7 @@ function edHTML(d){
    <span id="p${i}">${progHTML(z)}</span>
    <div class="cset"><label>Name<input data-k="zaehler.${i}.name" value="${esc(z.name)}"></label><label>Ziel<input data-k="zaehler.${i}.ziel" data-z="${i}" value="${esc(z.ziel)}" inputmode="numeric" placeholder="z. B. 40"></label><button class="x" data-act="delZ" data-i="${i}" aria-label="Zähler entfernen">✕</button></div>
   </div>`).join('');
- const fotos=d.fotos.map((f,i)=>`<figure>${fimg(f.id,`data-act="view" data-i="${i}"`)}<button class="x" data-act="delFoto" data-i="${i}" aria-label="Foto entfernen">✕</button></figure>`).join('');
+ const fotos=d.fotos.map((f,i)=>`<figure>${fimg(f.id,`data-act="view" data-i="${i}"`)}<button class="x" data-act="delFoto" data-i="${i}" aria-label="Foto entfernen">✕</button><button class="x mv" data-act="mvFoto" data-i="${i}">Verschieben</button></figure>`).join('');
  const abild=A.bilder.map((f,i)=>`<figure>${fimg(f.id,`data-act="viewA" data-i="${i}"`)}<button class="x" data-act="delABild" data-i="${i}" aria-label="Bild entfernen">✕</button></figure>`).join('');
  const head=`<div class="eh"><button data-act="close">← Zurück</button><span id="sv">Gespeichert</span></div>`;
  const name=`<label>${P?'Projektname':L?'Name der Anleitung':'Idee'}<input class="big" data-k="name" value="${esc(d.name)}" placeholder="${P?'z. B. Granny-Square-Tasche':L?'z. B. Einfacher Stäbchenschal':'z. B. Kissen mit Blumenmuster'}"></label>`;
@@ -510,6 +510,18 @@ $('#pan').addEventListener('click',async e=>{
  else if(a==='toP'){draft.typ='projekt';draft.status='geplant';draft.start=draft.start||today();if(!draft.zaehler.length)draft.zaehler=[{name:'Reihe',wert:0,ziel:''}];re()}
  else if(a==='addGarn'){draft.garne.push({marke:'',garn:'',farbnr:'',farbe:'',menge:''});re()}
  else if(a==='delGarn'){draft.garne.splice(i,1);re()}
+ else if(a==='mvFoto'||a==='mvGarn'){
+  const foto=a==='mvFoto';const ziele=live().filter(x=>x._id!==openId&&(foto||x.typ==='projekt')).sort((x,y)=>(x.name||'').localeCompare(y.name||''));
+  if(!ziele.length)return note('Es gibt noch keinen anderen Eintrag.',4000);
+  const art=x=>x.typ==='projekt'?(STAT.find(s=>s[0]===x.status)||['',''])[1]:x.typ==='idee'?'Idee':'Anleitung';
+  ask(`<h3>${foto?'Foto':'Garn'} verschieben</h3><label>Wohin?<select id="mvZ">${ziele.map(x=>`<option value="${esc(x._id)}">${esc(x.name||'Ohne Namen')} (${esc(art(x))})</option>`).join('')}</select></label>`,'Verschieben',async()=>{
+   const zid=$('#mvZ').value;const z=items.get(zid);if(!z||!draft)return;
+   const t=norm(z);delete t._id;
+   if(foto)t.fotos.push(draft.fotos.splice(i,1)[0]);else t.garne.push(draft.garne.splice(i,1)[0]);
+   t.geaendert=Date.now();await putItem(zid,t);re();
+   note(`${foto?'Foto':'Garn'} ist jetzt bei „${t.name||'Ohne Namen'}“.`,5000);
+  });
+ }
  else if(a==='addLink'){draft.links.push({titel:'',url:''});re()}
  else if(a==='delLink'){draft.links.splice(i,1);re()}
  else if(a==='addZ'){draft.zaehler.push({name:'Runde',wert:0,ziel:''});re()}
