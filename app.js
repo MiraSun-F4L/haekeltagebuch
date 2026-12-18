@@ -323,8 +323,24 @@ function edHTML(d){
   const u=usedBy(openId).sort((a,b)=>(b.start||'').localeCompare(a.start||''));
   const rows=u.map(p=>{const g=p.garne.map(g=>[g.marke,g.garn,g.farbnr,g.farbe].filter(Boolean).join(' ')).filter(Boolean).join(' + ');
    return `<button class="pr" data-act="openP" data-id="${esc(p._id)}">${p.fotos[0]?fimg(p.fotos[0].id):`<span class="pi">${YARN.replace(/70/g,'40')}</span>`}<span><b>${esc(p.name)||'Ohne Namen'}</b><small>${esc([p.typ==='idee'?'Idee':(STAT.find(s=>s[0]===p.status)||['',''])[1],g,p.nadel?p.nadel+' mm':'',p.start?fmtD(p.start):''].filter(Boolean).join(' · '))}</small></span></button>`}).join('');
+  if(d.gesperrt){
+   const ro=t=>esc(t).replace(/\n/g,'<br>');
+   const lk=d.links.filter(l=>l.url||l.titel).map(l=>`<li>${safeUrl(l.url)?`<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.titel||l.url)}</a>`:esc(l.titel||l.url)}</li>`).join('');
+   const fl=(list,act)=>list.map((f,i)=>`<figure>${fimg(f.id,`data-act="${act}" data-i="${i}"`)}</figure>`).join('');
+   return `${head}<div class="eb">
+  <section class="sec"><h2 style="font-size:28px">${esc(d.name)||'Ohne Namen'}</h2>
+   <div class="box"><p class="hint">🔒 Diese Anleitung ist gesperrt und kann nicht verändert werden.</p><div class="btns"><button data-act="unlock">Entsperren</button><button data-act="dupA">Kopie für eigene Version anlegen</button></div></div></section>
+  <section class="sec"><h3>Projekte mit dieser Anleitung <button data-act="newPfromA">+ Projekt</button></h3>${rows||'<p class="hint">Noch kein Projekt.</p>'}</section>
+  <section class="sec"><h3>Anleitung</h3>${A.text?`<div class="box">${ro(A.text)}</div>`:''}
+   ${A.bilder.length?`<div class="ph">${fl(A.bilder,'viewA')}</div>`:''}
+   ${S?strukHTML(S,new Set(),false):''}</section>
+  ${lk?`<section class="sec"><h3>Links</h3><ul>${lk}</ul></section>`:''}
+  ${d.fotos.length?`<section class="sec"><h3>Beispielfotos</h3><div class="ph">${fl(d.fotos,'view')}</div></section>`:''}
+  ${d.notizen?`<section class="sec"><h3>Notizen</h3><div class="box">${ro(d.notizen)}</div></section>`:''}
+ </div>`;
+  }
   return `${head}<div class="eb">
-  <section class="sec">${name}<div class="btns"><button data-act="dupA">Kopie für eigene Version anlegen</button></div><p class="hint">Die Kopie bekommt Text, Gliederung, Bilder und Links. Dort kannst du deine Abwandlungen eintragen, das Original bleibt unverändert.</p></section>
+  <section class="sec">${name}<div class="btns"><button data-act="lock">🔒 Bearbeitung sperren</button><button data-act="dupA">Kopie für eigene Version anlegen</button></div><p class="hint">Die Kopie bekommt Text, Gliederung, Bilder und Links. Dort kannst du deine Abwandlungen eintragen, das Original bleibt unverändert.</p></section>
   <section class="sec"><h3>Projekte mit dieser Anleitung <button data-act="newPfromA">+ Projekt</button></h3>${rows||'<p class="hint">Noch kein Projekt. Leg eins an, zum Beispiel für jedes Garn, mit dem du die Anleitung häkelst.</p>'}</section>
   <section class="sec"><h3>Anleitung</h3>
    <label>Anleitungstext<textarea data-k="anleitung.text" rows="8" placeholder="Kopiere den Text der Anleitung hier hinein.">${esc(A.text)}</textarea></label>
@@ -413,7 +429,7 @@ async function dupAnleitung(){
  note('Kopie wird angelegt …');
  const S=src.anleitung.struktur;
  if(S)S.schritte=S.schritte.map(x=>({...x,id:rid('s')}));
- const d=norm({...src,name:(src.name||'Anleitung')+' (meine Version)',fotos:await copyFotos(src.fotos),
+ const d=norm({...src,gesperrt:false,name:(src.name||'Anleitung')+' (meine Version)',fotos:await copyFotos(src.fotos),
   anleitung:{text:src.anleitung.text,bilder:await copyFotos(src.anleitung.bilder),struktur:S,erledigt:[],erledigtIds:[]},
   notizen:src.notizen,erstellt:Date.now(),geaendert:Date.now()});
  const id=rid('e');await putItem(id,d);syncSoon();
@@ -563,6 +579,8 @@ $('#pan').addEventListener('click',async e=>{
  else if(a==='sEdit'){sEdit=true;renderEd(true)}
  else if(a==='sDone'){sEdit=false;re()}
  else if(a==='dupA')dupAnleitung();
+ else if(a==='lock'){draft.gesperrt=true;sEdit=false;$('#pan').scrollTop=0;re()}
+ else if(a==='unlock'){draft.gesperrt=false;re()}
  else if(a==='sNew'){sEdit=true;draft.anleitung.struktur=normS({titel:draft.name,schritte:[{id:rid('s'),titel:'',text:''}]});re()}
  else if(a==='sRm')ask('<h3>Gliederung entfernen?</h3><p>Material, Maschen, Schritte und Hinweise dieser Anleitung werden gelöscht. Der Anleitungstext bleibt.</p>','Entfernen',()=>{draft.anleitung.struktur=null;re()});
  else if(/^s(Add|Del|Up|Down|Ins)$/.test(a)){
