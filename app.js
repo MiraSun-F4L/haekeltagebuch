@@ -38,9 +38,22 @@ function norm(d){
  d.garne=Array.isArray(d.garne)?d.garne:[];d.links=Array.isArray(d.links)?d.links:[];
  d.zaehler=(Array.isArray(d.zaehler)?d.zaehler:[]).map(z=>({name:z.name??'',wert:+z.wert||0,ziel:z.ziel??''}));
  d.fotos=Array.isArray(d.fotos)?d.fotos:[];
- d.anleitung=d.anleitung||{};d.anleitung.text??='';d.anleitung.bilder??=[];d.anleitung.struktur??=null;d.anleitung.erledigt??=[];
+ d.anleitung=d.anleitung||{};d.anleitung.text??='';d.anleitung.bilder??=[];d.anleitung.struktur??=null;d.anleitung.erledigt??=[];d.anleitung.erledigtIds??=[];
+ if(d.anleitung.struktur)d.anleitung.struktur=normS(d.anleitung.struktur);
  d.notizen??='';d.erstellt??=Date.now();d.geaendert??=d.erstellt;
  delete d.icon;
+ return d;
+}
+function normS(S){
+ const arr=x=>Array.isArray(x)?x:[];
+ return{titel:String(S.titel||''),kurz:String(S.kurz||''),schwierigkeit:String(S.schwierigkeit||''),groesse:String(S.groesse||''),
+  material:arr(S.material).map(String),hinweise:arr(S.hinweise).map(String),
+  maschen:arr(S.maschen).map(m=>({abk:String(m.abk||''),name:String(m.name||''),erklaerung:String(m.erklaerung||'')})),
+  schritte:arr(S.schritte).map((m,i)=>({id:String(m.id||('s'+i)),titel:String(m.titel||''),text:String(m.text||'')}))};
+}
+function doneSet(A,S){ // erledigte Schritte eines Projekts (nach Schritt-ID)
+ const d=new Set(A.erledigtIds||[]);
+ if(!d.size&&(A.erledigt||[]).some(Boolean))(S.schritte||[]).forEach((s,i)=>{if(A.erledigt[i])d.add(s.id||('s'+i))});
  return d;
 }
 function blank(typ){const P=typ==='projekt';return norm({typ,status:P?'geplant':'',start:P?today():'',zaehler:P?[{name:'Reihe',wert:0,ziel:''}]:[]})}
@@ -257,9 +270,25 @@ function strukHTML(S,done,check){
    ${S.kurz?`<div class="box"><h4>${esc(S.titel||'Überblick')}</h4><p style="margin:0">${esc(S.kurz)}</p>${S.schwierigkeit?`<p class="hint">Schwierigkeit: ${esc(S.schwierigkeit)}</p>`:''}${S.groesse?`<p class="hint">Größe: ${esc(S.groesse)}</p>`:''}</div>`:''}
    ${(S.material||[]).length?`<div class="box"><h4>Material</h4><ul>${S.material.map(m=>`<li>${esc(m)}</li>`).join('')}</ul></div>`:''}
    ${(S.maschen||[]).length?`<div class="box"><h4>Maschen und Abkürzungen</h4><table class="mt">${S.maschen.map(m=>`<tr><td>${esc(m.abk)}</td><td><b>${esc(m.name)}</b>${m.erklaerung?'<br>'+esc(m.erklaerung):''}</td></tr>`).join('')}</table></div>`:''}
-   ${(S.schritte||[]).length?`<div><h4>Schritte ${check?`<small class="hint">${done.filter(Boolean).length} von ${S.schritte.length} erledigt</small>`:''}</h4><div class="steps">${S.schritte.map((s,i)=>check?`<label class="${done[i]?'done':''}"><input type="checkbox" data-step="${i}" ${done[i]?'checked':''}><span><b>${esc(s.titel||('Schritt '+(i+1)))}</b>${esc(s.text)}</span></label>`:`<div class="box"><b>${esc(s.titel||('Schritt '+(i+1)))}</b><span>${esc(s.text)}</span></div>`).join('')}</div></div>`:''}
+   ${(S.schritte||[]).length?`<div><h4>Schritte ${check?`<small class="hint">${S.schritte.filter((s,i)=>done.has(s.id||('s'+i))).length} von ${S.schritte.length} erledigt</small>`:''}</h4><div class="steps">${S.schritte.map((s,i)=>{const sid=s.id||('s'+i);return check?`<label class="${done.has(sid)?'done':''}"><input type="checkbox" data-step="${esc(sid)}" ${done.has(sid)?'checked':''}><span><b>${esc(s.titel||('Schritt '+(i+1)))}</b>${esc(s.text)}</span></label>`:`<div class="box"><b>${esc(s.titel||('Schritt '+(i+1)))}</b><span>${esc(s.text)}</span></div>`}).join('')}</div></div>`:''}
    ${(S.hinweise||[]).length?`<div class="box"><h4>Hinweise</h4><ul>${S.hinweise.map(m=>`<li>${esc(m)}</li>`).join('')}</ul></div>`:''}
   </div>`:'';
+}
+const LISTS={material:['Material','+ Material','z. B. Häkelnadel 5,5 mm'],maschen:['Maschen und Abkürzungen','+ Masche'],schritte:['Schritte','+ Schritt'],hinweise:['Hinweise und eigene Änderungen','+ Hinweis','z. B. statt Popcornmasche 2 Stb zusammen']};
+function ctl(l,i,n){return `<div class="btns ctl"><button class="x" data-act="sUp" data-l="${l}" data-i="${i}" ${i===0?'disabled':''} aria-label="Nach oben">↑</button><button class="x" data-act="sDown" data-l="${l}" data-i="${i}" ${i===n-1?'disabled':''} aria-label="Nach unten">↓</button>${l==='schritte'?`<button class="x" data-act="sIns" data-l="${l}" data-i="${i}">+ Schritt danach</button>`:''}<button class="x" data-act="sDel" data-l="${l}" data-i="${i}" aria-label="Entfernen">✕</button></div>`}
+function strukEdit(S){
+ if(!S)return `<div class="box"><p class="hint">Du kannst die Anleitung gliedern: Material, Maschen, Schritte zum Abhaken und eigene Hinweise. Jedes Projekt mit dieser Anleitung kann die Schritte dann abhaken.</p><button class="ai" data-act="sNew">Gliederung anlegen</button></div>`;
+ const k=(p,v,ph='',ta=false,rows=3)=>ta?`<textarea data-k="anleitung.struktur.${p}" rows="${rows}" placeholder="${esc(ph)}">${esc(v)}</textarea>`:`<input data-k="anleitung.struktur.${p}" value="${esc(v)}" placeholder="${esc(ph)}">`;
+ const simple=l=>`<div class="sub"><h4>${LISTS[l][0]}</h4>${S[l].map((m,i)=>`<div class="li">${k(l+'.'+i,m,LISTS[l][2],true,2)}${ctl(l,i,S[l].length)}</div>`).join('')}<button data-act="sAdd" data-l="${l}">${LISTS[l][1]}</button></div>`;
+ return `<div class="res sedit">
+  <div class="box"><h4>Überblick</h4><label>Kurzbeschreibung${k('kurz',S.kurz,'Was entsteht, wie ist es aufgebaut?',true,3)}</label>
+   <div class="row"><label>Schwierigkeit${k('schwierigkeit',S.schwierigkeit,'z. B. Anfänger')}</label><label>Größe${k('groesse',S.groesse,'z. B. nach Maß')}</label></div></div>
+  ${simple('material')}
+  <div class="sub"><h4>${LISTS.maschen[0]}</h4>${S.maschen.map((m,i)=>`<div class="box"><div class="row"><label>Abkürzung${k('maschen.'+i+'.abk',m.abk,'z. B. Stb')}</label><label>Name${k('maschen.'+i+'.name',m.name,'z. B. Stäbchen')}</label></div><label>Erklärung${k('maschen.'+i+'.erklaerung',m.erklaerung,'Wie man sie häkelt',true,2)}</label>${ctl('maschen',i,S.maschen.length)}</div>`).join('')}<button data-act="sAdd" data-l="maschen">${LISTS.maschen[1]}</button></div>
+  <div class="sub"><h4>${LISTS.schritte[0]}</h4>${S.schritte.map((m,i)=>`<div class="box"><label>Schritt ${i+1}${k('schritte.'+i+'.titel',m.titel,'z. B. Runde 3')}</label>${k('schritte.'+i+'.text',m.text,'Was genau zu tun ist',true,Math.min(10,Math.max(3,Math.ceil(m.text.length/45))))}${ctl('schritte',i,S.schritte.length)}</div>`).join('')}<button data-act="sAdd" data-l="schritte">${LISTS.schritte[1]}</button></div>
+  ${simple('hinweise')}
+  <button class="danger" data-act="sRm">Gliederung entfernen</button>
+ </div>`;
 }
 function cntOut(z){return `${esc(z.wert)}${z.ziel?`<small> / ${esc(z.ziel)}</small>`:''}`}
 function progHTML(z){const t=parseFloat(String(z.ziel).replace(',','.'));return t>0?`<div class="prog" aria-hidden="true"><i style="width:${Math.min(100,z.wert/t*100)}%"></i></div>`:''}
@@ -300,7 +329,7 @@ function edHTML(d){
    <label>Anleitungstext<textarea data-k="anleitung.text" rows="8" placeholder="Kopiere den Text der Anleitung hier hinein.">${esc(A.text)}</textarea></label>
    <div class="btns"><span class="up">+ Bilder der Anleitung<input type="file" accept="image/*" multiple data-up="abild" aria-label="Bilder der Anleitung hinzufügen"></span></div>
    ${abild?`<div class="ph">${abild}</div>`:''}
-   ${strukHTML(S,[],false)}
+   ${strukEdit(S)}
   </section>
   ${linkSec}${fotoSec}${noteSec}${del}</div>`;
  }
@@ -310,8 +339,8 @@ function edHTML(d){
  const anlSec=`<section class="sec"><h3>Anleitung</h3>
    <label>Verknüpfte Anleitung<select data-sel="anl"><option value="">Keine Anleitung</option>${alle.map(x=>`<option value="${esc(x._id)}" ${x._id===d.anleitungId?'selected':''}>${esc(x.name||'Ohne Namen')}</option>`).join('')}<option value="__new">+ Neue Anleitung anlegen</option></select></label>
    ${a?`<div class="btns"><button data-act="openA">Anleitung öffnen</button>${others.length?`<span class="hint">Auch genutzt in: ${others.map(p=>esc(p.name||'ohne Namen')).join(', ')}</span>`:''}</div>
-    ${a.anleitung.struktur?strukHTML(a.anleitung.struktur,A.erledigt||[],P):''}`:''}
-   ${legacy?`<div class="box"><p class="hint">Dieses ${kind} hat eine eigene Anleitung gespeichert. Mach daraus eine eigene Anleitung, dann kannst du sie mit weiteren Projekten teilen.</p><button class="ai" data-act="convA">Als eigene Anleitung speichern</button></div>${strukHTML(S,A.erledigt||[],P)}`:''}
+    ${a.anleitung.struktur?strukHTML(normS(a.anleitung.struktur),doneSet(A,normS(a.anleitung.struktur)),P):''}`:''}
+   ${legacy?`<div class="box"><p class="hint">Dieses ${kind} hat eine eigene Anleitung gespeichert. Mach daraus eine eigene Anleitung, dann kannst du sie mit weiteren Projekten teilen.</p><button class="ai" data-act="convA">Als eigene Anleitung speichern</button></div>${(S?strukHTML(S,doneSet(A,S),P):'')}`:''}
    ${!a&&!legacy?'<p class="hint">Wähle eine gespeicherte Anleitung oder leg eine neue an. Mehrere Projekte können dieselbe Anleitung nutzen, jedes mit eigenem Garn und eigenem Fortschritt.</p>':''}
   </section>`;
  return `${head}<div class="eb">
@@ -481,13 +510,14 @@ $('#pan').addEventListener('input',e=>{
 });
 $('#pan').addEventListener('change',e=>{
  const t=e.target;if(!draft)return;
- if(t.dataset.step!=null){const i=+t.dataset.step;draft.anleitung.erledigt[i]=t.checked;renderEd(true);saveNow()}
+ if(t.dataset.step!=null){const A=draft.anleitung;const S=anl(draft.anleitungId)?normS(anl(draft.anleitungId).anleitung.struktur||{}):A.struktur;
+  const d=doneSet(A,S||{schritte:[]});t.checked?d.add(t.dataset.step):d.delete(t.dataset.step);A.erledigtIds=[...d];A.erledigt=[];renderEd(true);saveNow()}
  if(t.dataset.up){const f=t.files;if(f?.length)addFotos(f,t.dataset.up);t.value=''}
  if(t.dataset.k&&t.dataset.k.startsWith('links.'))renderEd(true);
  if(t.dataset.sel==='anl'){
   if(t.value==='__new'){saveNow();const pid=openId;const nid=create('anleitung',{name:draft.name?'Anleitung für '+draft.name:''},true);
    const p=items.get(pid);if(p){const d=norm(p);d.anleitungId=nid;d.geaendert=Date.now();delete d._id;putItem(pid,d)}}
-  else{draft.anleitungId=t.value;draft.anleitung.erledigt=[];renderEd(true);saveNow()}
+  else{draft.anleitungId=t.value;draft.anleitung.erledigt=[];draft.anleitung.erledigtIds=[];renderEd(true);saveNow()}
  }
 });
 $('#pan').addEventListener('click',async e=>{
@@ -510,6 +540,20 @@ $('#pan').addEventListener('click',async e=>{
  else if(a==='toP'){draft.typ='projekt';draft.status='geplant';draft.start=draft.start||today();if(!draft.zaehler.length)draft.zaehler=[{name:'Reihe',wert:0,ziel:''}];re()}
  else if(a==='addGarn'){draft.garne.push({marke:'',garn:'',farbnr:'',farbe:'',menge:''});re()}
  else if(a==='delGarn'){draft.garne.splice(i,1);re()}
+ else if(a==='sNew'){draft.anleitung.struktur=normS({titel:draft.name,schritte:[{id:rid('s'),titel:'',text:''}]});re()}
+ else if(a==='sRm')ask('<h3>Gliederung entfernen?</h3><p>Material, Maschen, Schritte und Hinweise dieser Anleitung werden gelöscht. Der Anleitungstext bleibt.</p>','Entfernen',()=>{draft.anleitung.struktur=null;re()});
+ else if(/^s(Add|Del|Up|Down|Ins)$/.test(a)){
+  const S=draft.anleitung.struktur,l=b.dataset.l,L=S[l];
+  const neu=()=>l==='maschen'?{abk:'',name:'',erklaerung:''}:l==='schritte'?{id:rid('s'),titel:'',text:''}:'';
+  if(a==='sAdd')L.push(neu());
+  else if(a==='sIns')L.splice(i+1,0,neu());
+  else if(a==='sUp'&&i>0)[L[i-1],L[i]]=[L[i],L[i-1]];
+  else if(a==='sDown'&&i<L.length-1)[L[i+1],L[i]]=[L[i],L[i+1]];
+  else if(a==='sDel'){const v=L[i];const leer=typeof v==='string'?!v.trim():!Object.entries(v).some(([k,x])=>k!=='id'&&String(x).trim());
+   if(leer){L.splice(i,1);re()}else ask('<h3>Eintrag entfernen?</h3>','Entfernen',()=>{L.splice(i,1);re()});return}
+  re();
+  if(a==='sAdd'||a==='sIns'){const idx=a==='sAdd'?L.length-1:i+1;const f=$(`#pan [data-k^="anleitung.struktur.${l}.${idx}"]`);f?.focus()}
+ }
  else if(a==='mvFoto'||a==='mvGarn'){
   const foto=a==='mvFoto';const ziele=live().filter(x=>x._id!==openId&&(foto||x.typ==='projekt')).sort((x,y)=>(x.name||'').localeCompare(y.name||''));
   if(!ziele.length)return note('Es gibt noch keinen anderen Eintrag.',4000);
@@ -538,9 +582,9 @@ $('#pan').addEventListener('click',async e=>{
  else if(a==='newPfromA'){saveNow();create('projekt',{anleitungId:openId,name:draft.name},true)}
  else if(a==='convA'){
   saveNow();const pid=openId,A=draft.anleitung;
-  const nid=rid('e');const ad=norm({...blank('anleitung'),name:draft.name?'Anleitung für '+draft.name:'',anleitung:{text:A.text,bilder:A.bilder,struktur:A.struktur,erledigt:[]},links:draft.links});
+  const nid=rid('e');const ad=norm({...blank('anleitung'),name:draft.name?'Anleitung für '+draft.name:'',anleitung:{text:A.text,bilder:A.bilder,struktur:A.struktur,erledigt:[],erledigtIds:[]},links:draft.links});
   await putItem(nid,ad);
-  draft.anleitungId=nid;draft.anleitung={text:'',bilder:[],struktur:null,erledigt:A.erledigt};re();
+  draft.anleitungId=nid;draft.anleitung={text:'',bilder:[],struktur:null,erledigt:A.erledigt,erledigtIds:A.erledigtIds};re();
   note('Anleitung gespeichert.',4000);
  }
  else if(a==='del'){
