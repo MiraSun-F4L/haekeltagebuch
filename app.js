@@ -346,6 +346,9 @@ function edHTML(d){
    <label>Anleitungstext<textarea data-k="anleitung.text" rows="8" placeholder="Kopiere den Text der Anleitung hier hinein.">${esc(A.text)}</textarea></label>
    <div class="btns"><span class="up">+ Bilder der Anleitung<input type="file" accept="image/*" multiple data-up="abild" aria-label="Bilder der Anleitung hinzufügen"></span></div>
    ${abild?`<div class="ph">${abild}</div>`:''}
+   <div class="box"><h4 style="margin:0;font:600 17px Fredoka,sans-serif">Mit Claude gliedern</h4>
+    <p class="hint">1. „In Claude öffnen“ kopiert deinen Auftrag samt Anleitungstext und öffnet Claude. Steht der Text dort nicht schon drin, einfach einfügen und abschicken. 2. Claudes Antwort (den Block am Ende) kopieren und hier mit „Antwort einfügen“ übernehmen.</p>
+    <div class="btns"><button class="ai" data-act="cOpen">In Claude öffnen</button><button data-act="cPaste">Antwort einfügen</button></div></div>
    ${S&&!sEdit?`<div class="btns"><button class="ai" data-act="sEdit">Gliederung bearbeiten (Material, Maschen, Schritte)</button></div>${strukHTML(S,new Set(),false)}<div class="btns"><button data-act="sEdit">Gliederung bearbeiten</button></div>`:(S?'<div class="btns"><button class="ai" data-act="sDone">Fertig mit Bearbeiten</button></div>':'')+strukEdit(S)}
   </section>
   ${linkSec}${fotoSec}${noteSec}${del}</div>`;
@@ -416,6 +419,41 @@ async function removeItem(id){
  const d=items.get(id);if(!d)return;
  for(const f of fotoIds(d))await dropFoto(f);
  await putItem(id,{geloescht:true,geaendert:Date.now()});syncSoon(300);
+}
+
+/* ---------- Claude (ohne API-Schlüssel) ---------- */
+const CPROMPT=`Du bist eine erfahrene Häkellehrerin. Lies die folgende Häkelanleitung (eventuell auf Englisch oder mit US-Abkürzungen) und gliedere sie auf DEUTSCH. Fasse gleiche Runden zusammen (z. B. "Runde 5 bis 12"), erfinde nichts, nutze deutsche Abkürzungen (Lm, Km, fM, hStb, Stb, DStb, M, Rd, R). Wenn ich dir Bilder oder einen Link gebe, nutze sie mit.
+Antworte zuerst kurz in normalem Text, und gib GANZ AM ENDE einen einzigen Codeblock mit JSON in genau diesem Format aus (ich kopiere ihn in meine Häkeltagebuch-App):
+{"titel":"kurzer Name","kurz":"2-3 Sätze, was entsteht und wie es aufgebaut ist","schwierigkeit":"Anfänger|Mittel|Fortgeschritten oder leer","groesse":"Maße oder leer","material":["Garn mit Menge","Nadelstärke","Sonstiges"],"maschen":[{"abk":"fM","name":"feste Masche","erklaerung":"kurz, wie man sie häkelt; bei US/UK-Abkürzungen die Entsprechung nennen"}],"schritte":[{"titel":"Runde 1 oder Abschnitt","text":"klare Anweisung"}],"hinweise":["Tipps, Maschenprobe, Varianten"]}
+Wenn ich später Änderungen möchte, gib wieder den vollständigen Codeblock aus.`;
+async function claudeOpen(){
+ saveNow();const d=draft;
+ const lk=d.links.filter(l=>l.url).map(l=>'- '+[l.titel,l.url].filter(Boolean).join(': ')).join('\n');
+ const S=d.anleitung.struktur;
+ const txt=CPROMPT+`\n\nName: ${d.name||''}\n${lk?'Links:\n'+lk+'\n':''}${d.notizen?'Meine Notizen:\n'+d.notizen+'\n':''}\nANLEITUNG:\n${d.anleitung.text||'(noch kein Text – ich beschreibe sie dir gleich oder schicke Bilder)'}${S?'\n\nBISHERIGE GLIEDERUNG (bitte als Grundlage nehmen):\n'+JSON.stringify(S):''}`;
+ let copied=false;try{await navigator.clipboard.writeText(txt);copied=true}catch{}
+ const url='https://claude.ai/new'+(txt.length<6000?'?q='+encodeURIComponent(txt):'');
+ window.open(url,'_blank','noopener');
+ note(copied?'Auftrag kopiert. Falls er in Claude nicht schon drinsteht: ins Eingabefeld tippen, Einfügen, abschicken.':'Claude wird geöffnet.',9000);
+}
+function parseClaude(t){
+ const m=String(t).match(/```(?:json)?\s*([\s\S]*?)```/g);let raw=m?m[m.length-1].replace(/```(?:json)?/g,''):t;
+ raw=raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1);
+ const v=JSON.parse(raw);if(!v||typeof v!=='object'||!(v.schritte||v.material||v.kurz))throw new Error('kein Format');
+ return normS({...v,schritte:(Array.isArray(v.schritte)?v.schritte:[]).map(x=>({...x,id:rid('s')}))});
+}
+function claudePaste(){
+ const id=openId;
+ $('#dlb').innerHTML=`<h3>Antwort von Claude einfügen</h3><p class="hint">Kopiere in Claude den Codeblock am Ende der Antwort (oder die ganze Antwort) und füge ihn hier ein.</p><textarea id="cIn" rows="8" placeholder="Hier einfügen"></textarea><p class="hint" id="cErr"></p><div><button id="dN">Abbrechen</button>${navigator.clipboard?.readText?'<button id="cClip">Aus Zwischenablage</button>':''}<button id="dY" class="ai">Übernehmen</button></div>`;
+ $('#dlg').classList.add('on');$('#dN').onclick=()=>$('#dlg').classList.remove('on');
+ const cc=$('#cClip');if(cc)cc.onclick=async()=>{try{$('#cIn').value=await navigator.clipboard.readText()}catch{$('#cErr').textContent='Zwischenablage nicht lesbar. Bitte lang ins Feld tippen und „Einfügen“ wählen.'}};
+ $('#dY').onclick=()=>{
+  let S;try{S=parseClaude($('#cIn').value)}catch{$('#cErr').textContent='Darin habe ich keine Gliederung gefunden. Kopiere bitte den Codeblock am Ende von Claudes Antwort.';return}
+  $('#dlg').classList.remove('on');if(openId!==id||!draft)return;
+  const apply=()=>{draft.anleitung.struktur=S;if(!draft.name&&S.titel)draft.name=S.titel;sEdit=false;renderEd(true);saveNow();note('Gliederung übernommen.',4000)};
+  if(draft.anleitung.struktur)ask('<h3>Gliederung ersetzen?</h3><p>Die bisherige Gliederung wird durch Claudes neue Fassung ersetzt. Abgehakte Schritte in Projekten werden dabei zurückgesetzt.</p>','Ersetzen',apply);else apply();
+ };
+ $('#cIn').focus();
 }
 
 /* ---------- Anleitung kopieren ---------- */
@@ -637,6 +675,8 @@ $('#pan').addEventListener('click',async e=>{
  else if(a==='sEdit'){sEdit=true;renderEd(true)}
  else if(a==='sDone'){sEdit=false;re()}
  else if(a==='dupA')dupAnleitung();
+ else if(a==='cOpen')claudeOpen();
+ else if(a==='cPaste')claudePaste();
  else if(a==='lock'){draft.gesperrt=true;sEdit=false;$('#pan').scrollTop=0;re()}
  else if(a==='unlock'){draft.gesperrt=false;re()}
  else if(a==='sNew'){sEdit=true;draft.anleitung.struktur=normS({titel:draft.name,schritte:[{id:rid('s'),titel:'',text:''}]});re()}
