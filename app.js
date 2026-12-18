@@ -244,8 +244,21 @@ function cardMeta(d){
  if(g)parts.push([g.marke,g.garn].filter(Boolean).join(' ')+(g.farbnr?' · '+g.farbnr:''));
  if(d.nadel)parts.push(d.nadel+' mm');
  if(d.typ==='idee'&&d.links.length)parts.push(d.links.length+(d.links.length>1?' Links':' Link'));
- const z=d.zaehler[0];if(d.status==='aktiv'&&z)parts.push(z.name+' '+z.wert+(z.ziel?' von '+z.ziel:''));
  return parts.map(esc).join(' · ');
+}
+function listCnt(d){
+ if(d.typ!=='projekt'||d.status!=='aktiv'||!d.zaehler.length)return '';
+ return `<div class="lc">${d.zaehler.map((z,i)=>`<div class="lcr"><button class="pm" data-lc="-1" data-id="${esc(d._id)}" data-i="${i}" aria-label="${esc(z.name)} minus">−</button><span><small>${esc(z.name)}</small><b id="lc-${esc(d._id)}-${i}">${cntOut(z)}</b></span><button class="pm" data-lc="1" data-id="${esc(d._id)}" data-i="${i}" aria-label="${esc(z.name)} plus">+</button></div>`).join('')}</div>`;
+}
+const lcT={};
+function listCount(id,i,step){
+ const v=items.get(id);if(!v||v.geloescht)return;
+ const d=norm(v);const z=d.zaehler[i];if(!z)return;
+ z.wert=Math.max(0,(+z.wert||0)+step);d.geaendert=Date.now();
+ items.set(id,{...d,_id:id});
+ const e=document.getElementById(`lc-${id}-${i}`);if(e)e.innerHTML=cntOut(z);
+ if(navigator.vibrate)navigator.vibrate(15);
+ clearTimeout(lcT[id]);lcT[id]=setTimeout(()=>{const x=items.get(id);putItem(id,x).then(()=>syncSoon())},500);
 }
 function renderList(){
  const all=live();
@@ -260,7 +273,7 @@ function renderList(){
  $('#list').innerHTML=GROUPS.map(([k,l])=>{
   const g=vis.filter(d=>gkey(d)===k).sort((a,b)=>b.geaendert-a.geaendert);
   if(!g.length)return '';
-  return `<section class="grp"><h2>${l} <small>${g.length}</small></h2><div class="grid">${g.map(d=>`<button class="card" data-open="${esc(d._id)}">${cover(d)}<div class="cb"><h3>${esc(d.name)||'Ohne Namen'}</h3>${d.typ==='projekt'?`<span class="tag ${esc(d.status)}">${esc((STAT.find(s=>s[0]===d.status)||['',''])[1])}</span>`:''}<span class="meta">${cardMeta(d)}</span>${d.start&&d.typ==='projekt'?`<span class="meta">Begonnen ${fmtD(d.start)}${d.ende?' · fertig '+fmtD(d.ende):''}</span>`:''}</div></button>`).join('')}</div></section>`;
+  return `<section class="grp"><h2>${l} <small>${g.length}</small></h2><div class="grid">${g.map(d=>`<div class="card"><button class="co" data-open="${esc(d._id)}">${cover(d)}<div class="cb"><h3>${esc(d.name)||'Ohne Namen'}</h3>${d.typ==='projekt'?`<span class="tag ${esc(d.status)}">${esc((STAT.find(s=>s[0]===d.status)||['',''])[1])}</span>`:''}<span class="meta">${cardMeta(d)}</span>${d.start&&d.typ==='projekt'?`<span class="meta">Begonnen ${fmtD(d.start)}${d.ende?' · fertig '+fmtD(d.ende):''}</span>`:''}</div></button>${listCnt(d)}</div>`).join('')}</div></section>`;
  }).join('');
  fillFotos($('#list'));
 }
@@ -640,7 +653,7 @@ async function importFile(file){
 /* ================= Ereignisse ================= */
 $('#chips').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;filter=b.dataset.f;renderChips();renderList()});
 $('#q').addEventListener('input',e=>{q=e.target.value;renderList()});
-$('#list').addEventListener('click',e=>{const b=e.target.closest('[data-open]');if(b){stack=[];openEd(b.dataset.open)}});
+$('#list').addEventListener('click',e=>{const c=e.target.closest('[data-lc]');if(c){listCount(c.dataset.id,+c.dataset.i,+c.dataset.lc);return}const b=e.target.closest('[data-open]');if(b){stack=[];openEd(b.dataset.open)}});
 $('#addP').onclick=()=>create('projekt');$('#addI').onclick=()=>create('idee');
 $('#setB').onclick=openSettings;
 $('#impF').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importFile(f)};
