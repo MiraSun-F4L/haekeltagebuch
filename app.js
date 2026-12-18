@@ -330,7 +330,7 @@ function edHTML(d){
    <label>Anleitungstext<textarea data-k="anleitung.text" rows="8" placeholder="Kopiere den Text der Anleitung hier hinein.">${esc(A.text)}</textarea></label>
    <div class="btns"><span class="up">+ Bilder der Anleitung<input type="file" accept="image/*" multiple data-up="abild" aria-label="Bilder der Anleitung hinzufügen"></span></div>
    ${abild?`<div class="ph">${abild}</div>`:''}
-   ${S&&!sEdit?`${strukHTML(S,new Set(),false)}<div class="btns"><button data-act="sEdit">Gliederung bearbeiten</button></div>`:strukEdit(S)}
+   ${S&&!sEdit?`<div class="btns"><button class="ai" data-act="sEdit">Gliederung bearbeiten (Material, Maschen, Schritte)</button></div>${strukHTML(S,new Set(),false)}<div class="btns"><button data-act="sEdit">Gliederung bearbeiten</button></div>`:(S?'<div class="btns"><button class="ai" data-act="sDone">Fertig mit Bearbeiten</button></div>':'')+strukEdit(S)}
   </section>
   ${linkSec}${fotoSec}${noteSec}${del}</div>`;
  }
